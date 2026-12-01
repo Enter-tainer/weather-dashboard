@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { fetchCityDataForDate, assembleTimeline } from '../services/api';
 import { parseRoute, parseSwitchableRoute, buildRouteForSelections } from '../services/urlParser';
+import { getCurrentSearch } from '../services/urlState';
+import { subscribeToUrlChanges } from './useSearchParam';
 import type { DateSlot, RouteEntry, WeatherTimeline } from '../types/weather';
 
 export type SwitchInfo = Record<string, DateSlot>;
@@ -220,11 +230,30 @@ function buildSwitchInfo(dateSlots: DateSlot[] | null): SwitchInfo {
   return info;
 }
 
+export function getDataUrlKey(search = getCurrentSearch()): string {
+  const params = new URLSearchParams(search);
+  const keyParams = new URLSearchParams();
+  const layout = params.get('layout')?.toLowerCase() === 'reader' ? 'reader' : '';
+  const location = params.get('location')?.trim() ?? '';
+  const route = params.get('route')?.trim() ?? '';
+  const days = params.get('days')?.trim() ?? '';
+
+  if (layout) keyParams.set('layout', layout);
+  if (location) keyParams.set('location', location);
+  if (route) keyParams.set('route', route);
+  if (days) keyParams.set('days', days);
+
+  return keyParams.toString();
+}
+
 export function useDashboardData(testData?: WeatherTimeline): DashboardDataResult {
   const [state, dispatch] = useReducer(dashboardDataReducer, testData, createInitialState);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const dataUrlKey = useSyncExternalStore(subscribeToUrlChanges, getDataUrlKey, () => '');
   const switchRequestRef = useRef(0);
   const mountedRef = useRef(false);
+  const lastUrlKeyRef = useRef<string | null>(null);
+  const lastRefreshNonceRef = useRef(refreshNonce);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -236,13 +265,22 @@ export function useDashboardData(testData?: WeatherTimeline): DashboardDataResul
 
   useEffect(() => {
     if (testData) {
+      lastUrlKeyRef.current = dataUrlKey;
+      lastRefreshNonceRef.current = refreshNonce;
       dispatch({ type: 'test-data-loaded', data: testData });
       return undefined;
     }
 
     let cancelled = false;
     const isCancelled = () => cancelled;
-    const isRefresh = refreshNonce > 0;
+    const urlChanged = lastUrlKeyRef.current !== null && lastUrlKeyRef.current !== dataUrlKey;
+    const isRefresh = !urlChanged && refreshNonce > lastRefreshNonceRef.current;
+    lastUrlKeyRef.current = dataUrlKey;
+    lastRefreshNonceRef.current = refreshNonce;
+
+    if (urlChanged) {
+      switchRequestRef.current += 1;
+    }
 
     dispatch({ type: isRefresh ? 'refresh-started' : 'load-started' });
 
@@ -328,7 +366,7 @@ export function useDashboardData(testData?: WeatherTimeline): DashboardDataResul
     return () => {
       cancelled = true;
     };
-  }, [refreshNonce, testData]);
+  }, [refreshNonce, testData, dataUrlKey]);
 
   const switchInfo = useMemo(() => buildSwitchInfo(state.dateSlots), [state.dateSlots]);
   const refresh = useCallback(() => {

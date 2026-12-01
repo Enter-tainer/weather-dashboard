@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Camera, Download, X } from 'lucide-react';
 import RouteEditor, { type RouteEditorHandle } from './RouteEditor';
+import QuickCitySwitcher from './QuickCitySwitcher';
 import CompactToggle from './CompactToggle';
 import TimeCompactToggle from './TimeCompactToggle';
 import ThemeToggle from './ThemeToggle';
@@ -9,7 +10,7 @@ import DashboardLanes from './DashboardLanes';
 import MobileToolMenu from './MobileToolMenu';
 import { useCompactMode } from '../hooks/useCompactMode';
 import { useTimeCompactMode } from '../hooks/useTimeCompactMode';
-import { useDashboardData } from '../hooks/useDashboardData';
+import { getDataUrlKey, useDashboardData } from '../hooks/useDashboardData';
 import { useMinutelyPrecipitation } from '../hooks/useMinutelyPrecipitation';
 import { useThemeMode } from '../hooks/useThemeMode';
 import { exportDashboardCapture } from '../services/dashboardCaptureExport';
@@ -32,9 +33,17 @@ import { useImmersiveMode } from '../hooks/useImmersiveMode';
 import { setDisplayMode } from '../hooks/useDisplayMode';
 import { useDashboardLayout } from '../hooks/useDashboardLayout';
 import { setLayoutMode } from '../hooks/useLayoutMode';
+import { subscribeToUrlChanges } from '../hooks/useSearchParam';
 import { useRollingTimeline } from '../hooks/useRollingTimeline';
+import { getIndicatorPosition } from '../services/currentTimePosition';
 import { getWeatherPointTimeMs } from '../services/timelineTime';
-import { updateSearchParams } from '../services/urlState';
+import { parseLocationSpec, type LocationSpec } from '../services/locationSpec';
+import {
+  applySingleCityUrl,
+  DEFAULT_READER_DAYS,
+  getActiveForecastConfig,
+} from '../services/urlParser';
+import { getCurrentSearch, updateSearchParams } from '../services/urlState';
 import {
   getReaderLocationFromUrl,
   loadSavedReaderLocation,
@@ -53,9 +62,14 @@ interface DashboardProps {
 export default function Dashboard({ testData }: DashboardProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const routeEditorRef = useRef<RouteEditorHandle | null>(null);
+  const autoScrolledKeyRef = useRef<string | null>(null);
+  const [quickSwitchAnchor, setQuickSwitchAnchor] = useState<HTMLElement | null>(null);
   const [captureMode, setCaptureMode] = useState(false);
   const [captureSelection, setCaptureSelection] = useState<CaptureSelection | null>(null);
   const [captureStatus, setCaptureStatus] = useState<'idle' | 'exporting' | 'error'>('idle');
+  const currentSearch = useSyncExternalStore(subscribeToUrlChanges, getCurrentSearch, () => '');
+  const forecastConfig = useMemo(() => getActiveForecastConfig(currentSearch), [currentSearch]);
+  const dataUrlKey = useMemo(() => getDataUrlKey(currentSearch), [currentSearch]);
   const { compactMode, toggleCompactMode } = useCompactMode();
   const { timeStepHours, toggleTimeCompactMode } = useTimeCompactMode();
   const { mode, effectiveTheme, cycleThemeMode } = useThemeMode();
@@ -92,50 +106,52 @@ export default function Dashboard({ testData }: DashboardProps) {
         }
       : { location: first.cityName, displayName: first.cityName };
   }, [data]);
-  const applyReaderLocation = useCallback((config: ReaderLocationConfig) => {
-    const normalized = normalizeReaderLocation(config);
-    if (!normalized) return;
-    saveReaderLocation(normalized);
-    updateSearchParams(
-      (params) => {
-        params.set('layout', 'reader');
-        params.set('location', stringifyReaderLocation(normalized));
-        params.delete('route');
-        params.delete('test');
-        params.delete('compact');
-      },
-      { history: 'push' },
-    );
-    window.location.reload();
-  }, []);
+  const applyReaderLocation = useCallback(
+    (config: ReaderLocationConfig, days = DEFAULT_READER_DAYS) => {
+      const normalized = normalizeReaderLocation(config);
+      if (!normalized) return;
+      saveReaderLocation(normalized);
+      const spec = parseLocationSpec(stringifyReaderLocation(normalized));
+      applySingleCityUrl(spec, days, { readerLayout: true });
+    },
+    [],
+  );
   const setReaderLayout = useCallback(
     (enabled: boolean) => {
       if (enabled) {
-        if (readerLocation) applyReaderLocation(readerLocation);
+        if (readerLocation) applyReaderLocation(readerLocation, DEFAULT_READER_DAYS);
         else setLayoutMode('reader');
         return;
       }
       updateSearchParams(
         (params) => {
           params.delete('layout');
-          params.delete('location');
+          if (params.get('days') === String(DEFAULT_READER_DAYS)) {
+            params.delete('days');
+          }
         },
         { history: 'push' },
       );
-      window.location.reload();
     },
     [applyReaderLocation, readerLocation],
   );
   const readerWeatherScreen = dashboardLayout.mode === 'reader';
   const rollingData = useRollingTimeline(data, readerWeatherScreen && !testData);
 
+  const autoRefreshEnabled =
+    !testData && (isEink || readerWeatherScreen || forecastConfig.mode === 'single');
   useEffect(() => {
-    if ((!isEink && !readerWeatherScreen) || testData) return undefined;
+    if (!autoRefreshEnabled) return undefined;
 
     const refreshIntervalMs = 30 * 60 * 1000;
     const maybeRefresh = () => {
       if (document.hidden || refreshing || switching) return;
-      if (lastUpdatedAt == null || Date.now() - lastUpdatedAt >= refreshIntervalMs) refresh();
+      const isStale = lastUpdatedAt == null || Date.now() - lastUpdatedAt >= refreshIntervalMs;
+      const dayRolledOver =
+        lastUpdatedAt != null &&
+        new Date(lastUpdatedAt).toLocaleDateString('en-CA') !==
+          new Date().toLocaleDateString('en-CA');
+      if (isStale || dayRolledOver) refresh();
     };
     const timer = window.setInterval(maybeRefresh, refreshIntervalMs);
     window.addEventListener('focus', maybeRefresh);
@@ -148,7 +164,7 @@ export default function Dashboard({ testData }: DashboardProps) {
       window.removeEventListener('pageshow', maybeRefresh);
       document.removeEventListener('visibilitychange', maybeRefresh);
     };
-  }, [isEink, lastUpdatedAt, readerWeatherScreen, refresh, refreshing, switching, testData]);
+  }, [autoRefreshEnabled, lastUpdatedAt, refresh, refreshing, switching]);
   const displayData = useMemo(() => {
     if (!rollingData || rollingData.length === 0) return rollingData;
     return aggregateTimelineByHours(rollingData, timeStepHours);
@@ -166,6 +182,67 @@ export default function Dashboard({ testData }: DashboardProps) {
     minutely.selection,
     displayData?.length ?? 0,
   );
+  const displayTimelineLayout = useMemo(
+    () =>
+      displayData && displayData.length > 0
+        ? createTimelineLayout(
+            displayData.length,
+            dashboardLayout.hourWidth,
+            minutely.selection?.index ?? null,
+            getExpandedMinutelyWidth(minutelyExpandedSpan),
+            minutelyExpandedSpan,
+          )
+        : null,
+    [dashboardLayout.hourWidth, displayData, minutely.selection?.index, minutelyExpandedSpan],
+  );
+  const autoScrollKey = `${dataUrlKey}|${timeStepHours}`;
+  useEffect(() => {
+    if (
+      readerWeatherScreen ||
+      testData ||
+      forecastConfig.mode !== 'single' ||
+      !displayData ||
+      displayData.length === 0 ||
+      !displayTimelineLayout
+    ) {
+      return;
+    }
+    if (autoScrolledKeyRef.current === autoScrollKey) return;
+
+    const indicatorX = getIndicatorPosition(displayData, Date.now(), displayTimelineLayout);
+    if (indicatorX == null) return;
+
+    autoScrolledKeyRef.current = autoScrollKey;
+    scrollerRef.current?.scrollTo({
+      left: Math.max(0, indicatorX - dashboardLayout.hourWidth * 2),
+      behavior: 'auto',
+    });
+  }, [
+    autoScrollKey,
+    dashboardLayout.hourWidth,
+    displayData,
+    displayTimelineLayout,
+    forecastConfig.mode,
+    readerWeatherScreen,
+    testData,
+  ]);
+
+  const currentCityName = displayData?.[0]?.cityName ?? '';
+  const fallbackLocationSpec = useMemo<LocationSpec | null>(() => {
+    const first = displayData?.[0];
+    if (!first) return null;
+    return first.latitude != null && first.longitude != null
+      ? {
+          lat: first.latitude,
+          lon: first.longitude,
+          originalName: first.cityName,
+        }
+      : {
+          city: first.cityName,
+          originalName: first.cityName,
+        };
+  }, [displayData]);
+
   const hasData = Array.isArray(displayData) && displayData.length > 0;
   const normalizeCaptureForMinutely = useCallback(
     (selection: CaptureSelection): CaptureSelection => {
@@ -217,6 +294,7 @@ export default function Dashboard({ testData }: DashboardProps) {
           displayData.length,
         );
 
+    setQuickSwitchAnchor(null);
     setCaptureSelection(normalizeCaptureForMinutely(selection));
     setCaptureMode(true);
     setCaptureStatus('idle');
@@ -257,7 +335,21 @@ export default function Dashboard({ testData }: DashboardProps) {
   );
 
   const openRouteEditor = useCallback(() => {
+    setQuickSwitchAnchor(null);
     routeEditorRef.current?.open();
+  }, []);
+
+  const openMultiCityEditor = useCallback(() => {
+    setQuickSwitchAnchor(null);
+    routeEditorRef.current?.open('route');
+  }, []);
+
+  const toggleQuickSwitch = useCallback((anchorEl: HTMLElement) => {
+    setQuickSwitchAnchor((current) => (current === anchorEl ? null : anchorEl));
+  }, []);
+
+  const closeQuickSwitch = useCallback(() => {
+    setQuickSwitchAnchor(null);
   }, []);
 
   const exportCapture = useCallback(() => {
@@ -324,9 +416,11 @@ export default function Dashboard({ testData }: DashboardProps) {
             readerLayout={dashboardLayout.mode === 'reader'}
             onReaderLayoutChange={setReaderLayout}
             readerLocation={readerLocation}
+            readerDays={forecastConfig.days}
             onReaderLocationApply={applyReaderLocation}
             immersiveMode={immersiveMode}
             onImmersiveModeChange={setImmersiveMode}
+            currentCityName={currentCityName || undefined}
           />
           <button
             type="button"
@@ -383,6 +477,9 @@ export default function Dashboard({ testData }: DashboardProps) {
         switching={switching}
         switchInfo={switchInfo}
         onCityClick={handleCityClick}
+        canQuickSwitch={!immersiveMode && !captureMode}
+        quickSwitchOpen={Boolean(quickSwitchAnchor)}
+        onQuickSwitchClick={toggleQuickSwitch}
         compactMode={compactMode}
         hoursPerColumn={timeStepHours}
         scales={scales}
@@ -394,6 +491,19 @@ export default function Dashboard({ testData }: DashboardProps) {
         minutelySelection={minutely.selection}
         onMinutelySelect={minutely.select}
       />
+      {quickSwitchAnchor && !captureMode && !immersiveMode && (
+        <QuickCitySwitcher
+          anchorEl={quickSwitchAnchor}
+          currentCityName={currentCityName}
+          currentLocationSpec={forecastConfig.location}
+          fallbackLocationSpec={fallbackLocationSpec}
+          days={forecastConfig.days}
+          mode={forecastConfig.mode}
+          readerLayout={readerWeatherScreen}
+          onClose={closeQuickSwitch}
+          onOpenMultiCityEditor={openMultiCityEditor}
+        />
+      )}
     </div>
   );
 }

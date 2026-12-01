@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchCityDataForDate, assembleTimeline } from '../services/api';
 import { buildRouteForSelections, parseRoute, parseSwitchableRoute } from '../services/urlParser';
+import { setSearchParam, updateSearchParams } from '../services/urlState';
 import { makeWeatherPoint, makeWeatherTimeline } from '../test-utils/weather';
 import type { DateSlot, RouteEntry, WeatherTimeline } from '../types/weather';
 import { useDashboardData } from './useDashboardData';
@@ -110,6 +111,7 @@ function createDateSlot(): DateSlot {
 describe('useDashboardData', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState({}, '', '/');
     mockParseSwitchableRoute.mockResolvedValue(null);
     mockParseRoute.mockResolvedValue([]);
     mockBuildRouteForSelections.mockImplementation((slots: DateSlot[]): RouteEntry[] =>
@@ -305,5 +307,38 @@ describe('useDashboardData', () => {
         entries: dateSlot.entries,
       },
     ]);
+  });
+
+  it('reloads data without page reload when data URL parameters change, while ignoring UI-only params', async () => {
+    mockParseRoute
+      .mockResolvedValueOnce([{ city: 'Beijing', date: '2026-05-23' }])
+      .mockResolvedValueOnce([{ city: 'Hangzhou', date: '2026-05-23' }]);
+    mockFetchCityDataForDate.mockImplementation((entry) =>
+      Promise.resolve(
+        makeWeatherTimeline([makeWeatherPoint({ cityName: `${entry.city ?? 'city'}-hour` })]),
+      ),
+    );
+
+    render(<DashboardDataProbe />);
+
+    await waitFor(() => expect(screen.getByLabelText('data')).toHaveTextContent('Beijing-hour'));
+    expect(mockParseRoute).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      setSearchParam('compact', '1');
+      setSearchParam('theme', 'dark');
+    });
+
+    expect(mockParseRoute).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      updateSearchParams((params) => {
+        params.set('location', 'Hangzhou');
+        params.set('days', '10');
+      });
+    });
+
+    await waitFor(() => expect(screen.getByLabelText('data')).toHaveTextContent('Hangzhou-hour'));
+    expect(mockParseRoute).toHaveBeenCalledTimes(2);
   });
 });

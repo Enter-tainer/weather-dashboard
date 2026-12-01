@@ -1,0 +1,143 @@
+.quick-city-popover {
+  position: fixed;
+  z-index: 1200;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--modal-surface);
+  color: var(--text-main);
+  border: 1px solid var(--control-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+.quick-city-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quick-city-popover-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-city-close {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.quick-city-close:hover {
+  background: var(--control-bg-hover);
+  color: var(--text-main);
+}
+
+.quick-city-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quick-city-search-row .city-combobox {
+  flex: 1;
+}
+
+.quick-city-search-row .city-combobox-input {
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text-main);
+  font-size: 13px;
+  outline: none;
+}
+
+.quick-city-search-row .city-combobox-input:focus {
+  border-color: var(--primary);
+}
+
+.quick-city-submit {
+  border: none;
+  background: var(--primary-button-bg);
+  color: var(--primary-button-text);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.quick-city-submit:hover:not(:disabled) {
+  background: var(--primary-button-hover);
+}
+
+.quick-city-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.quick-city-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-city-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-city-recent-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.quick-city-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--lane-border);
+}
+
+.quick-city-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--control-border);
+  background: var(--modal-section-bg);
+  color: var(--text-main);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.quick-city-action-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}

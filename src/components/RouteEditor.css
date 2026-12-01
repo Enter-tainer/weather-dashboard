@@ -106,7 +106,8 @@
   background: var(--modal-section-bg);
 }
 
-.reader-location-settings label {
+.reader-location-settings label,
+.reader-location-field {
   display: grid;
   gap: 5px;
   color: var(--text-light);
@@ -117,6 +118,173 @@
   color: var(--text-muted);
   font-size: 10px;
   line-height: 1.35;
+}
+
+.route-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 14px;
+  background: var(--modal-section-bg);
+  border: 1px solid var(--lane-border);
+  border-radius: 8px;
+}
+
+.route-mode-tab {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: transparent;
+  color: var(--text-light);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.route-mode-tab:hover {
+  color: var(--text-main);
+}
+
+.route-mode-tab.is-active {
+  background: var(--modal-surface);
+  color: var(--text-main);
+  border-color: var(--control-border);
+  font-weight: 600;
+}
+
+.single-city-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.single-city-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.single-city-fields {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.single-city-fields .city-combobox {
+  flex: 5;
+}
+
+.single-alias-input {
+  flex: 3;
+  min-width: 0;
+}
+
+.days-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.days-row-label,
+.recent-cities-label {
+  color: var(--text-light);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.days-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.days-pill {
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-main);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.days-pill:hover {
+  border-color: var(--primary);
+}
+
+.days-pill.is-active {
+  background: var(--primary-button-bg);
+  border-color: var(--primary-button-bg);
+  color: var(--primary-button-text);
+}
+
+.auto-locate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  margin-left: auto;
+}
+
+.recent-cities-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recent-cities-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recent-city-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--control-border);
+  background: var(--modal-section-bg);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.recent-city-btn {
+  border: none;
+  background: none;
+  color: var(--text-main);
+  font-size: 12px;
+  padding: 4px 8px 4px 10px;
+  cursor: pointer;
+}
+
+.recent-city-btn:hover {
+  color: var(--primary);
+}
+
+.recent-city-remove {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 7px 4px 2px;
+  cursor: pointer;
+}
+
+.recent-city-remove:hover {
+  color: var(--danger);
+}
+
+.primary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .qweather-settings-description {

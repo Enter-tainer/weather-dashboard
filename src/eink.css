@@ -441,3 +441,34 @@
 :root[data-display='eink'][data-layout='reader'] .cape-cell {
   font-size: 13px !important;
 }
+
+.dashboard-wrapper[data-immersive='true'] .location-quick-chevron {
+  display: none !important;
+}
+
+:root[data-display='eink'] .quick-city-popover {
+  border: 2px solid #000000 !important;
+  border-radius: 6px !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+
+:root[data-display='eink'] .route-mode-tabs {
+  border: 1px solid #000000 !important;
+  background: #ffffff !important;
+}
+
+:root[data-display='eink'] .route-mode-tab.is-active,
+:root[data-display='eink'] .days-pill.is-active {
+  background: #000000 !important;
+  border-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+:root[data-display='eink'] .days-pill,
+:root[data-display='eink'] .recent-city-chip,
+:root[data-display='eink'] .quick-city-action-btn {
+  border: 1px solid #000000 !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+}

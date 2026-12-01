@@ -106,14 +106,14 @@ React 19 + Vite，图表用 Canvas 2D 手绘（集合预报几百条半透明线
 
 ## URL Parameters / URL 参数
 
-Everything is configured via the `route` query parameter. No login, no config files.
+Everything is configured via query parameters (`location` + `days` for a rolling single-city forecast, or `route` for a dated multi-city trip). No login, no config files.
 
-所有配置都通过 URL 的 `route` 参数传，不需要登录也不需要配置文件。
+所有配置都通过 URL 查询参数传递（单城市滚动预报用 `location` + `days`，固定日期的多段行程用 `route`），不需要登录也不需要配置文件。
 
-### Format / 格式
+### Single-city rolling forecast / 单城市最新预报
 
 ```
-?route=location[~displayName]:date;location[~displayName]:date;...
+?location=location[~displayName]&days=7
 ```
 
 - **location**: city name (`Beijing`, `上海`, etc.) or coordinates (`35.68,139.69`)
@@ -121,6 +121,15 @@ Everything is configured via the `route` query parameter. No login, no config fi
 
 - **~displayName**: optional, overrides the label shown on the chart
 - **~显示名**：可选，用来覆盖图表上方显示的地名
+
+- **days**: optional (`1`–`16`, defaults to `7` in standard mode and `3` in `layout=reader`), always rolls forward from today so bookmarks never go stale
+- **days**：可选（`1`–`16`，标准模式默认 `7`，阅读模式默认 `3`），每次打开都会自动从今天起算，书签永不过期
+
+### Multi-city itinerary format / 多段固定行程格式
+
+```
+?route=location[~displayName]:date;location[~displayName]:date;...
+```
 
 - **date**: `YYYY-MM-DD`
 - **日期**：`YYYY-MM-DD`
@@ -131,22 +140,22 @@ Entries are separated by `;`.
 
 ### Examples / 举几个例子
 
-Single city, next few days: / 一个城市，看未来几天：
+Single city, always showing the next 7 days from today: / 单个城市，永远看今天起的最新 7 天：
 
 ```
-/?route=Shanghai:2026-03-28
+/?location=Shanghai~上海
+```
+
+Single city, next 14 days with coordinates: / 用坐标定位单个城市，看未来 14 天：
+
+```
+/?location=35.68,139.69~东京&days=14
 ```
 
 Multi-city trip, stitched together: / 出差行程，三段拼在一起：
 
 ```
 /?route=Beijing:2026-03-24;London:2026-03-27;New%20York:2026-03-30
-```
-
-Coordinates with a custom display name: / 用坐标定位，顺便自定义显示名：
-
-```
-/?route=35.68,139.69~东京:2026-03-28
 ```
 
 Two cities on the same date — a toggle button appears for quick comparison: / 同一天挂两个城市，界面上会出现切换按钮，方便对比：
