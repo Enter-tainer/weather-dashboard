@@ -1,4 +1,4 @@
-import { MapPin } from 'lucide-react';
+import { ChevronDown, MapPin } from 'lucide-react';
 import type { SwitchInfo } from '../hooks/useDashboardData';
 import type { WeatherPoint } from '../types/weather';
 import { DEFAULT_HOUR_WIDTH } from '../services/timelineLayout';
@@ -16,6 +16,9 @@ interface LocationLaneProps {
   data: WeatherPoint[];
   switchInfo: SwitchInfo;
   onCityClick: (cityName: string) => void;
+  canQuickSwitch?: boolean;
+  quickSwitchOpen?: boolean;
+  onQuickSwitchClick?: ((anchorEl: HTMLElement) => void) | undefined;
   interactive?: boolean;
   hourWidth?: number;
 }
@@ -24,6 +27,9 @@ export default function LocationLane({
   data,
   switchInfo,
   onCityClick,
+  canQuickSwitch = false,
+  quickSwitchOpen = false,
+  onQuickSwitchClick,
   interactive = true,
   hourWidth = DEFAULT_HOUR_WIDTH,
 }: LocationLaneProps) {
@@ -55,6 +61,8 @@ export default function LocationLane({
         {cityGroups.map((group) => {
           const slot = switchInfo && switchInfo[group.cityName];
           const isSwitchable = interactive && !!slot;
+          const isQuickTrigger =
+            interactive && !isSwitchable && canQuickSwitch && !!onQuickSwitchClick;
 
           return (
             <div
@@ -71,34 +79,62 @@ export default function LocationLane({
               }}
             >
               <div style={{ position: 'sticky', left: 0, width: 'max-content', zIndex: 100 }}>
-                <div
-                  onClick={isSwitchable ? () => onCityClick(group.cityName) : undefined}
-                  className="location-name"
-                  style={{
-                    padding: '2px 8px',
-                    backgroundColor: 'var(--legend-bg)',
-                    fontWeight: 'bold',
-                    fontSize: '13px',
-                    whiteSpace: 'nowrap',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '3px',
-                    cursor: isSwitchable ? 'pointer' : 'default',
-                    userSelect: 'none',
-                    color: 'var(--text-main)',
-                  }}
-                >
-                  <MapPin size={12} color="var(--color-temp-line)" />
-                  {group.cityName}
-                  {isSwitchable && (
-                    <span
-                      className="location-switch-count"
-                      style={{ fontSize: '9px', color: 'var(--text-subtle)', marginLeft: '4px' }}
-                    >
-                      {slot.activeIndex + 1}/{slot.entries.length}
-                    </span>
-                  )}
-                </div>
+                {isQuickTrigger ? (
+                  <button
+                    type="button"
+                    onClick={(event) => onQuickSwitchClick(event.currentTarget)}
+                    className="location-name location-name--trigger"
+                    aria-haspopup="dialog"
+                    aria-expanded={quickSwitchOpen}
+                    aria-label={`切换城市：${group.cityName}`}
+                    style={{
+                      padding: '2px 8px',
+                      backgroundColor: 'var(--legend-bg)',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      whiteSpace: 'nowrap',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    <MapPin size={12} color="var(--color-temp-line)" />
+                    {group.cityName}
+                    <ChevronDown size={12} className="location-quick-chevron" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <div
+                    onClick={isSwitchable ? () => onCityClick(group.cityName) : undefined}
+                    className="location-name"
+                    style={{
+                      padding: '2px 8px',
+                      backgroundColor: 'var(--legend-bg)',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      whiteSpace: 'nowrap',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                      cursor: isSwitchable ? 'pointer' : 'default',
+                      userSelect: 'none',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    <MapPin size={12} color="var(--color-temp-line)" />
+                    {group.cityName}
+                    {isSwitchable && (
+                      <span
+                        className="location-switch-count"
+                        style={{ fontSize: '9px', color: 'var(--text-subtle)', marginLeft: '4px' }}
+                      >
+                        {slot.activeIndex + 1}/{slot.entries.length}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           );

@@ -3,7 +3,7 @@ import { URL_CHANGE_EVENT, getCurrentSearch } from '../services/urlState';
 
 const noop = (): void => undefined;
 
-function subscribeToUrlChanges(onStoreChange: () => void): () => void {
+export function subscribeToUrlChanges(onStoreChange: () => void): () => void {
   if (typeof window === 'undefined') return noop;
 
   window.addEventListener('popstate', onStoreChange);

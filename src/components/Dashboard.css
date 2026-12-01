@@ -487,6 +487,25 @@
   content-visibility: visible;
 }
 
+.location-name--trigger {
+  border: none;
+  margin: 0;
+  font-family: inherit;
+  border-radius: 4px;
+  transition: background-color 0.15s ease;
+}
+
+.location-name--trigger:hover,
+.location-name--trigger:focus-visible {
+  background-color: var(--control-bg-hover) !important;
+  outline: none;
+}
+
+.location-quick-chevron {
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
 .lane-cell {
   width: var(--col-width-hour);
   flex-shrink: 0;

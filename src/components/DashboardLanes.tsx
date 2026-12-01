@@ -51,6 +51,9 @@ interface DashboardLanesProps {
   switching: boolean;
   switchInfo: SwitchInfo;
   onCityClick: (cityName: string) => void;
+  canQuickSwitch?: boolean;
+  quickSwitchOpen?: boolean;
+  onQuickSwitchClick?: ((anchorEl: HTMLElement) => void) | undefined;
   compactMode: boolean;
   hoursPerColumn?: number;
   scales: DashboardScales;
@@ -78,6 +81,9 @@ export interface DashboardLaneStackProps {
   scales: DashboardScales;
   switchInfo: SwitchInfo;
   onCityClick?: (cityName: string) => void;
+  canQuickSwitch?: boolean;
+  quickSwitchOpen?: boolean;
+  onQuickSwitchClick?: ((anchorEl: HTMLElement) => void) | undefined;
   loadingDone?: boolean;
   switching?: boolean;
   renderMode?: DashboardLaneRenderMode;
@@ -121,6 +127,9 @@ export function DashboardLaneStack({
   scales,
   switchInfo,
   onCityClick = noopCityClick,
+  canQuickSwitch = false,
+  quickSwitchOpen = false,
+  onQuickSwitchClick,
   loadingDone = true,
   switching = false,
   renderMode = 'interactive',
@@ -174,6 +183,9 @@ export function DashboardLaneStack({
           data={data}
           switchInfo={switchInfo}
           onCityClick={onCityClick}
+          canQuickSwitch={canQuickSwitch}
+          quickSwitchOpen={quickSwitchOpen}
+          onQuickSwitchClick={onQuickSwitchClick}
           interactive={interactive}
           hourWidth={hourWidth}
         />
@@ -240,6 +252,9 @@ function TimelineLanes({
   switching,
   switchInfo,
   onCityClick,
+  canQuickSwitch = false,
+  quickSwitchOpen = false,
+  onQuickSwitchClick,
   compactMode,
   hoursPerColumn = 1,
   scales,
@@ -294,6 +309,9 @@ function TimelineLanes({
         switching={switching}
         switchInfo={switchInfo}
         onCityClick={onCityClick}
+        canQuickSwitch={canQuickSwitch}
+        quickSwitchOpen={quickSwitchOpen}
+        onQuickSwitchClick={onQuickSwitchClick}
         compactMode={compactMode}
         hoursPerColumn={hoursPerColumn}
         scales={scales}
@@ -332,6 +350,9 @@ export default function DashboardLanes({
   switching,
   switchInfo,
   onCityClick,
+  canQuickSwitch = false,
+  quickSwitchOpen = false,
+  onQuickSwitchClick,
   compactMode,
   hoursPerColumn = 1,
   scales,
@@ -359,6 +380,9 @@ export default function DashboardLanes({
             switching={switching}
             switchInfo={switchInfo}
             onCityClick={onCityClick}
+            canQuickSwitch={canQuickSwitch}
+            quickSwitchOpen={quickSwitchOpen}
+            onQuickSwitchClick={onQuickSwitchClick}
             compactMode={compactMode}
             hoursPerColumn={hoursPerColumn}
             scales={scales}

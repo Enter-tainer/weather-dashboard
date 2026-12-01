@@ -1,9 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reverseGeocode } from './geocoding';
 import {
+  applyAutoLocationUrl,
+  applyRouteEntriesUrl,
+  applySingleCityUrl,
   buildRouteForSelections,
   generate7Days,
+  generateDaysForLocation,
   generateReaderDays,
+  getActiveForecastConfig,
+  parseForecastDays,
   parseRoute,
   parseSwitchableRoute,
   stringifyRoute,
@@ -62,6 +68,49 @@ describe('urlParser', () => {
     expect(mockReverseGeocode).toHaveBeenCalledWith(35.68, 139.69, '35.68°, 139.69°');
   });
 
+  it('parses dynamic ?location= and ?days= without locking dates in the URL', async () => {
+    setUrl('?location=30.29,120.16~杭州&days=10');
+
+    const entries = await parseRoute();
+
+    expect(entries).toHaveLength(10);
+    expect(entries[0]).toEqual({
+      lat: 30.29,
+      lon: 120.16,
+      originalName: '杭州',
+      date: '2026-05-23',
+    });
+    expect(entries[9]?.date).toBe('2026-06-01');
+    await expect(parseSwitchableRoute()).resolves.toBeNull();
+  });
+
+  it('defaults ?location= to 7 days and prefers ?location= over ?route=', async () => {
+    setUrl('?location=Shanghai~上海&route=Beijing:2025-01-01');
+
+    const entries = await parseRoute();
+
+    expect(entries).toHaveLength(7);
+    expect(entries[0]).toEqual({
+      city: 'Shanghai',
+      originalName: '上海',
+      date: '2026-05-23',
+    });
+    expect(entries[6]?.date).toBe('2026-05-29');
+    await expect(parseSwitchableRoute()).resolves.toBeNull();
+  });
+
+  it('clamps ?days= values and respects ?days= in reader mode', async () => {
+    expect(parseForecastDays(null, 7)).toBe(7);
+    expect(parseForecastDays('abc', 7)).toBe(7);
+    expect(parseForecastDays('0', 7)).toBe(1);
+    expect(parseForecastDays('99', 7)).toBe(16);
+
+    setUrl('?layout=reader&location=Shanghai~上海&days=5');
+    const readerEntries = await parseRoute();
+    expect(readerEntries).toHaveLength(5);
+    expect(readerEntries[4]?.date).toBe('2026-05-27');
+  });
+
   it('groups same-date route entries into switchable date slots', async () => {
     setUrl('?route=Beijing~北京:2026-05-23;Shanghai~上海:2026-05-23;London:2026-05-24');
 
@@ -90,7 +139,7 @@ describe('urlParser', () => {
     await expect(parseSwitchableRoute()).resolves.toBeNull();
   });
 
-  it('uses browser geolocation when no route param is present', async () => {
+  it('uses browser geolocation when no route or location param is present', async () => {
     mockReverseGeocode.mockResolvedValue('Local City');
     setGeolocation({
       getCurrentPosition: (success) => {
@@ -157,6 +206,50 @@ describe('urlParser', () => {
     expect(entries).toHaveLength(3);
   });
 
+  it('reports active forecast config and updates URL params cleanly', () => {
+    setUrl('?route=Beijing:2026-05-23;London:2026-05-24&theme=dark');
+    expect(getActiveForecastConfig()).toEqual({
+      mode: 'route',
+      location: null,
+      days: 7,
+      hasExplicitRoute: true,
+      isReaderLayout: false,
+    });
+
+    applySingleCityUrl({ lat: 30.29, lon: 120.16, originalName: '杭州' }, 10);
+    let params = new URLSearchParams(window.location.search);
+    expect(params.get('location')).toBe('30.29,120.16~杭州');
+    expect(params.get('days')).toBe('10');
+    expect(params.get('route')).toBeNull();
+    expect(params.get('theme')).toBe('dark');
+    expect(getActiveForecastConfig()).toEqual({
+      mode: 'single',
+      location: { lat: 30.29, lon: 120.16, originalName: '杭州' },
+      days: 10,
+      hasExplicitRoute: false,
+      isReaderLayout: false,
+    });
+
+    applySingleCityUrl({ city: 'Tokyo', originalName: '东京' }, 7);
+    params = new URLSearchParams(window.location.search);
+    expect(params.get('location')).toBe('Tokyo~东京');
+    expect(params.get('days')).toBeNull();
+
+    applyAutoLocationUrl(5);
+    params = new URLSearchParams(window.location.search);
+    expect(params.get('location')).toBeNull();
+    expect(params.get('days')).toBe('5');
+
+    applyRouteEntriesUrl([
+      { city: 'London', date: '2026-05-25' },
+      { city: 'Beijing', date: '2026-05-23' },
+    ]);
+    params = new URLSearchParams(window.location.search);
+    expect(params.get('route')).toBe('Beijing:2026-05-23;London:2026-05-25');
+    expect(params.get('location')).toBeNull();
+    expect(params.get('days')).toBeNull();
+  });
+
   it('builds selected entries and stringifies routes consistently', () => {
     const entries = buildRouteForSelections([
       {
@@ -178,6 +271,7 @@ describe('urlParser', () => {
       originalName: 'Paris',
       date: '2026-05-23',
     });
+    expect(generateDaysForLocation({ city: 'Paris', originalName: 'Paris' }, 4)).toHaveLength(4);
     expect(generateReaderDays({ location: 'Paris' }, 2)).toHaveLength(2);
   });
 });

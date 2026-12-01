@@ -7,11 +7,34 @@ import {
   useState,
   type Ref,
 } from 'react';
-import { CloudRain, Eye, EyeOff, Settings, X, Plus, Trash2 } from 'lucide-react';
-import { parseRoute, stringifyRoute, generate7Days } from '../services/urlParser';
+import { CloudRain, Eye, EyeOff, MapPin, Plus, Settings, Trash2, X } from 'lucide-react';
+import {
+  applyAutoLocationUrl,
+  applyRouteEntriesUrl,
+  applySingleCityUrl,
+  DEFAULT_READER_DAYS,
+  DEFAULT_SINGLE_CITY_DAYS,
+  FORECAST_DAY_OPTIONS,
+  getActiveForecastConfig,
+  parseRoute,
+  READER_DAY_OPTIONS,
+} from '../services/urlParser';
 import { reverseGeocode, type GeoCandidate } from '../services/geocoding';
+import {
+  parseLocationSpec,
+  stringifyLocationSpec,
+  type LocationSpec,
+} from '../services/locationSpec';
+import {
+  loadRecentLocations,
+  locationSpecFromCandidate,
+  recentLocationFromCandidate,
+  recentLocationFromSpec,
+  recordRecentLocation,
+  removeRecentLocation,
+  type RecentLocation,
+} from '../services/recentLocations';
 import CityCombobox from './CityCombobox';
-import { updateSearchParams } from '../services/urlState';
 import {
   clearQWeatherCredentials,
   loadQWeatherCredentials,
@@ -28,8 +51,10 @@ interface EditorRouteEntry extends RouteEntry {
   _id: string;
 }
 
+export type RouteEditorTab = 'single' | 'route';
+
 export interface RouteEditorHandle {
-  open: () => void;
+  open: (tab?: RouteEditorTab) => void;
 }
 
 interface RouteEditorProps {
@@ -39,9 +64,11 @@ interface RouteEditorProps {
   readerLayout?: boolean;
   onReaderLayoutChange?: (enabled: boolean) => void;
   readerLocation?: ReaderLocationConfig | null;
-  onReaderLocationApply?: (config: ReaderLocationConfig) => void;
+  readerDays?: number | undefined;
+  onReaderLocationApply?: (config: ReaderLocationConfig, days?: number) => void;
   immersiveMode?: boolean;
   onImmersiveModeChange?: (enabled: boolean) => void;
+  currentCityName?: string | undefined;
 }
 
 function createEntryId(): string {
@@ -75,6 +102,30 @@ function groupEntriesByDate(entries: EditorRouteEntry[]): Array<[string, EditorR
   return [...groups.entries()].sort(([dateA], [dateB]) => dateA.localeCompare(dateB));
 }
 
+function formatLocationInput(spec: LocationSpec | null): string {
+  if (!spec) return '';
+  if (spec.originalName) return spec.originalName;
+  if (spec.city) return spec.city;
+  if (spec.lat != null && spec.lon != null) return `${spec.lat},${spec.lon}`;
+  return '';
+}
+
+function buildSingleLocationSpec(
+  input: string,
+  alias: string,
+  pinned: LocationSpec | null,
+): LocationSpec | null {
+  const trimmedInput = input.trim();
+  if (!trimmedInput && !pinned) return null;
+
+  const base = pinned ?? parseLocationSpec(trimmedInput);
+  const customAlias = alias.trim();
+  if (customAlias) {
+    return { ...base, originalName: customAlias };
+  }
+  return base;
+}
+
 export default function RouteEditor({
   ref,
   einkMode = false,
@@ -82,20 +133,31 @@ export default function RouteEditor({
   readerLayout = false,
   onReaderLayoutChange,
   readerLocation = null,
+  readerDays = DEFAULT_READER_DAYS,
   onReaderLocationApply,
   immersiveMode = false,
   onImmersiveModeChange,
+  currentCityName,
 }: RouteEditorProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<RouteEditorTab>('single');
+  const requestedTabRef = useRef<RouteEditorTab | null>(null);
+
   const [entries, setEntries] = useState<EditorRouteEntry[]>([]);
-  const [quickCity, setQuickCity] = useState('');
-  const [quickCandidate, setQuickCandidate] = useState<GeoCandidate | null>(null);
+  const [singleCityInput, setSingleCityInput] = useState('');
+  const [singleAliasInput, setSingleAliasInput] = useState('');
+  const [singlePinnedLocation, setSinglePinnedLocation] = useState<LocationSpec | null>(null);
+  const [singlePinnedSubtitle, setSinglePinnedSubtitle] = useState<string | undefined>(undefined);
+  const [singleDays, setSingleDays] = useState<number>(DEFAULT_SINGLE_CITY_DAYS);
+  const [recentLocations, setRecentLocations] = useState<RecentLocation[]>([]);
+
   const [qweatherApiKey, setQweatherApiKey] = useState('');
   const [qweatherApiHost, setQweatherApiHost] = useState('');
   const [rememberQWeather, setRememberQWeather] = useState(false);
   const [showQWeatherKey, setShowQWeatherKey] = useState(false);
   const [readerLocationInput, setReaderLocationInput] = useState('');
   const [readerDisplayName, setReaderDisplayName] = useState('');
+  const [readerDaysInput, setReaderDaysInput] = useState<number>(DEFAULT_READER_DAYS);
   const [qweatherStatus, setQweatherStatus] = useState<
     { kind: 'idle' | 'success' | 'error'; message: string } | undefined
   >();
@@ -103,7 +165,10 @@ export default function RouteEditor({
   useImperativeHandle(
     ref,
     () => ({
-      open: () => setIsOpen(true),
+      open: (tab?: RouteEditorTab) => {
+        requestedTabRef.current = tab ?? null;
+        setIsOpen(true);
+      },
     }),
     [],
   );
@@ -112,6 +177,22 @@ export default function RouteEditor({
   useEffect(() => {
     if (!isOpen) return undefined;
 
+    const config = getActiveForecastConfig();
+    const nextTab = requestedTabRef.current ?? (config.mode === 'route' ? 'route' : 'single');
+    requestedTabRef.current = null;
+    setActiveTab(nextTab);
+
+    setSinglePinnedLocation(config.location);
+    setSinglePinnedSubtitle(undefined);
+    setSingleCityInput(formatLocationInput(config.location));
+    setSingleAliasInput(
+      config.location?.originalName && config.location.originalName !== config.location.city
+        ? config.location.originalName
+        : '',
+    );
+    setSingleDays(config.isReaderLayout ? DEFAULT_SINGLE_CITY_DAYS : config.days);
+    setRecentLocations(loadRecentLocations());
+
     const credentials = loadQWeatherCredentials();
     setQweatherApiKey(credentials?.apiKey ?? '');
     setQweatherApiHost(credentials?.apiHost ?? '');
@@ -119,6 +200,7 @@ export default function RouteEditor({
     setShowQWeatherKey(false);
     setReaderLocationInput(readerLocation?.location ?? '');
     setReaderDisplayName(readerLocation?.displayName ?? '');
+    setReaderDaysInput(readerDays);
     setQweatherStatus(
       credentials
         ? { kind: 'success', message: '已配置，可点击当前两小时的降水图标测试' }
@@ -138,15 +220,23 @@ export default function RouteEditor({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, readerLocation]);
+  }, [isOpen, readerDays, readerLocation]);
 
   const applyReaderLocation = useCallback(() => {
-    if (!readerLocationInput.trim()) return;
-    onReaderLocationApply?.({
-      location: readerLocationInput,
-      ...(readerDisplayName.trim() ? { displayName: readerDisplayName } : {}),
-    });
-  }, [onReaderLocationApply, readerDisplayName, readerLocationInput]);
+    const trimmed = readerLocationInput.trim();
+    if (!trimmed) return;
+    const config: ReaderLocationConfig = {
+      location: trimmed,
+      ...(readerDisplayName.trim() ? { displayName: readerDisplayName.trim() } : {}),
+    };
+    const spec = parseLocationSpec(
+      config.displayName ? `${config.location}~${config.displayName}` : config.location,
+    );
+    const recent = recentLocationFromSpec(spec);
+    if (recent) recordRecentLocation(recent);
+    onReaderLocationApply?.(config, readerDaysInput);
+    setIsOpen(false);
+  }, [onReaderLocationApply, readerDaysInput, readerDisplayName, readerLocationInput]);
 
   const saveQWeather = useCallback(() => {
     try {
@@ -174,32 +264,51 @@ export default function RouteEditor({
     setQweatherStatus({ kind: 'idle', message: '已清除浏览器中的和风天气凭证' });
   }, []);
 
-  const handleApply = useCallback((newEntries: RouteEntry[]) => {
-    const sorted = sortEntriesByDate(newEntries);
-    const routeStr = stringifyRoute(sorted);
-    updateSearchParams(
-      (params) => {
-        params.set('route', routeStr);
-        params.delete('test');
-      },
-      { history: 'push' },
-    );
-    window.location.reload();
+  const applySingleLocation = useCallback((spec: LocationSpec, days: number, subtitle?: string) => {
+    if (!stringifyLocationSpec(spec)) return;
+    const recent = recentLocationFromSpec(spec, subtitle);
+    if (recent) {
+      setRecentLocations(recordRecentLocation(recent));
+    }
+    applySingleCityUrl(spec, days);
+    setIsOpen(false);
   }, []);
 
-  const applyQuickMode = useCallback(() => {
-    if (!quickCity.trim()) return;
-    const newRoute = quickCandidate
-      ? generate7Days(
-          null,
-          null,
-          quickCandidate.name,
-          quickCandidate.latitude,
-          quickCandidate.longitude,
-        )
-      : generate7Days(quickCity.trim(), null, quickCity.trim());
-    handleApply(newRoute);
-  }, [handleApply, quickCandidate, quickCity]);
+  const applySingleMode = useCallback(() => {
+    const spec = buildSingleLocationSpec(singleCityInput, singleAliasInput, singlePinnedLocation);
+    if (!spec) return;
+    applySingleLocation(spec, singleDays, singlePinnedSubtitle);
+  }, [
+    applySingleLocation,
+    singleAliasInput,
+    singleCityInput,
+    singleDays,
+    singlePinnedLocation,
+    singlePinnedSubtitle,
+  ]);
+
+  const applyAutoLocation = useCallback(() => {
+    applyAutoLocationUrl(singleDays);
+    setIsOpen(false);
+  }, [singleDays]);
+
+  const applyRouteMode = useCallback(() => {
+    if (entries.length === 0) return;
+    applyRouteEntriesUrl(entries);
+    setIsOpen(false);
+  }, [entries]);
+
+  const handleSelectRecent = useCallback(
+    (item: RecentLocation) => {
+      const spec = parseLocationSpec(item.spec);
+      applySingleLocation(spec, singleDays, item.subtitle);
+    },
+    [applySingleLocation, singleDays],
+  );
+
+  const handleRemoveRecent = useCallback((spec: string) => {
+    setRecentLocations(removeRecentLocation(spec));
+  }, []);
 
   const updateEntry = useCallback((id: string, updates: Partial<RouteEntry>) => {
     setEntries((current) => current.map((e) => (e._id === id ? { ...e, ...updates } : e)));
@@ -306,47 +415,245 @@ export default function RouteEditor({
 
   const dateGroups = useMemo(() => groupEntriesByDate(entries), [entries]);
 
+  const handlePrimarySubmit = readerLayout
+    ? applyReaderLocation
+    : activeTab === 'single'
+      ? applySingleMode
+      : applyRouteMode;
+
+  const isPrimaryDisabled = readerLayout
+    ? !readerLocationInput.trim()
+    : activeTab === 'single'
+      ? !singleCityInput.trim() && !singlePinnedLocation
+      : entries.length === 0;
+
+  const primaryButtonLabel = readerLayout
+    ? '应用常驻地点'
+    : activeTab === 'single'
+      ? '应用'
+      : '应用行程';
+
   return (
     <>
       <button
+        type="button"
         className="route-editor-btn"
-        onClick={() => setIsOpen(true)}
+        onClick={() => {
+          requestedTabRef.current = null;
+          setIsOpen(true);
+        }}
         title="Settings & Route Editor"
+        aria-label="设置城市与路线"
       >
         <Settings size={20} />
       </button>
 
       {isOpen && (
         <div className="route-editor-overlay">
-          <div className="route-editor-modal">
+          <div
+            className="route-editor-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={readerLayout ? '设置常驻天气屏' : '设置城市与路线'}
+          >
             <div className="route-editor-header">
               <h3>{readerLayout ? '设置常驻天气屏' : '设置城市与路线'}</h3>
-              <button className="icon-btn" onClick={() => setIsOpen(false)}>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="关闭设置"
+                onClick={() => setIsOpen(false)}
+              >
                 <X size={20} />
               </button>
             </div>
 
             {!readerLayout && (
               <div className="route-editor-section">
-                <h4>快速设置 (未来7天)</h4>
-                <div className="quick-set-row">
-                  <CityCombobox
-                    label="快速设置城市"
-                    placeholder="输入城市名，如 杭州 / Shanghai"
-                    value={quickCity}
-                    onValueChange={(value) => {
-                      setQuickCity(value);
-                      setQuickCandidate(null);
-                    }}
-                    onSelect={(candidate) => {
-                      setQuickCandidate(candidate);
-                      setQuickCity(candidate.name);
-                    }}
-                  />
-                  <button className="primary-btn" onClick={applyQuickMode}>
-                    一键应用
+                <div className="route-mode-tabs" role="tablist" aria-label="预报模式">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'single'}
+                    className={`route-mode-tab${activeTab === 'single' ? ' is-active' : ''}`}
+                    onClick={() => setActiveTab('single')}
+                  >
+                    单城市（动态预报）
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'route'}
+                    className={`route-mode-tab${activeTab === 'route' ? ' is-active' : ''}`}
+                    onClick={() => setActiveTab('route')}
+                  >
+                    多段行程（固定日期）
                   </button>
                 </div>
+
+                {activeTab === 'single' && (
+                  <div
+                    className="single-city-panel"
+                    role="tabpanel"
+                    aria-label="单城市（动态预报）"
+                  >
+                    <p className="single-city-hint">
+                      每次打开自动展示今天起最新预报，URL 或书签不会随时间过期
+                      {currentCityName ? `（当前显示：${currentCityName}）` : ''}。
+                    </p>
+                    <div className="single-city-fields">
+                      <CityCombobox
+                        label="城市"
+                        placeholder="输入城市名或 纬度,经度，如 杭州 / Tokyo"
+                        value={singleCityInput}
+                        onValueChange={(value) => {
+                          setSingleCityInput(value);
+                          setSinglePinnedLocation(null);
+                          setSinglePinnedSubtitle(undefined);
+                        }}
+                        onSelect={(candidate) => {
+                          const spec = locationSpecFromCandidate(candidate);
+                          const recent = recentLocationFromCandidate(candidate);
+                          setSinglePinnedLocation(spec);
+                          setSinglePinnedSubtitle(recent.subtitle);
+                          setSingleCityInput(candidate.name);
+                          setSingleAliasInput('');
+                        }}
+                      />
+                      <input
+                        type="text"
+                        className="single-alias-input"
+                        aria-label="显示别名（可选）"
+                        placeholder="显示别名（可选）"
+                        value={singleAliasInput}
+                        onChange={(event) => setSingleAliasInput(event.target.value)}
+                      />
+                    </div>
+
+                    <div className="days-row">
+                      <span className="days-row-label">预报天数</span>
+                      <div className="days-pills" role="group" aria-label="预报天数">
+                        {FORECAST_DAY_OPTIONS.map((days) => (
+                          <button
+                            key={days}
+                            type="button"
+                            className={`days-pill${singleDays === days ? ' is-active' : ''}`}
+                            aria-pressed={singleDays === days}
+                            onClick={() => setSingleDays(days)}
+                          >
+                            {days}天
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary-btn auto-locate-btn"
+                        onClick={applyAutoLocation}
+                      >
+                        <MapPin size={14} aria-hidden="true" /> 使用当前定位
+                      </button>
+                    </div>
+
+                    {recentLocations.length > 0 && (
+                      <div className="recent-cities-section">
+                        <span className="recent-cities-label">最近查看</span>
+                        <div className="recent-cities-list">
+                          {recentLocations.map((item) => (
+                            <div key={item.spec} className="recent-city-chip">
+                              <button
+                                type="button"
+                                className="recent-city-btn"
+                                onClick={() => handleSelectRecent(item)}
+                                title={
+                                  item.subtitle ? `${item.name} · ${item.subtitle}` : item.name
+                                }
+                              >
+                                {item.name}
+                              </button>
+                              <button
+                                type="button"
+                                className="recent-city-remove"
+                                aria-label={`移除 ${item.name}`}
+                                onClick={() => handleRemoveRecent(item.spec)}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeTab === 'route' && (
+                  <div
+                    className="multi-route-panel"
+                    role="tabpanel"
+                    aria-label="多段行程（固定日期）"
+                  >
+                    <div className="entries-list">
+                      {dateGroups.map(([date, group]) => (
+                        <div key={date} className="date-group">
+                          <div className="date-header">
+                            <input
+                              type="date"
+                              value={date}
+                              onChange={(e) => updateDateGroup(date, e.target.value)}
+                              className="date-input-bold"
+                            />
+                          </div>
+                          {group.map((entry) => (
+                            <div key={entry._id} className="entry-row">
+                              <div className="entry-inputs">
+                                <CityCombobox
+                                  label={`第 ${group.indexOf(entry) + 1} 个地点`}
+                                  className="location-input"
+                                  placeholder="城市 或 纬度,经度"
+                                  value={
+                                    entry.lat != null && entry.lon != null
+                                      ? `${entry.lat},${entry.lon}`
+                                      : entry.city || ''
+                                  }
+                                  onValueChange={(value) => updateLocation(entry._id, value)}
+                                  onSelect={(candidate) => selectEntryCity(entry._id, candidate)}
+                                />
+                                <input
+                                  type="text"
+                                  className="alias-input"
+                                  placeholder="显示别名(可选)"
+                                  value={entry.originalName || ''}
+                                  onChange={(e) =>
+                                    updateEntry(entry._id, { originalName: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                className="icon-btn remove-btn"
+                                title="移除此项"
+                                aria-label="移除此项"
+                                onClick={() => removeEntry(entry._id)}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            className="add-small-btn"
+                            onClick={() => addEntryForDate(date)}
+                          >
+                            <Plus size={14} /> 添加同日对比城市
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <button type="button" className="add-btn" onClick={addNewDate}>
+                      <Plus size={16} /> 添加新的一天
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -376,16 +683,20 @@ export default function RouteEditor({
               </label>
               {readerLayout && (
                 <div className="reader-location-settings">
-                  <label>
+                  <div className="reader-location-field">
                     <span>常驻地点</span>
-                    <input
-                      type="text"
+                    <CityCombobox
+                      label="常驻地点"
+                      placeholder="城市名或纬度,经度，如 Shanghai"
                       value={readerLocationInput}
-                      placeholder="城市名或纬度,经度"
-                      onChange={(event) => setReaderLocationInput(event.target.value)}
+                      onValueChange={(value) => setReaderLocationInput(value)}
+                      onSelect={(candidate) => {
+                        setReaderLocationInput(`${candidate.latitude},${candidate.longitude}`);
+                        setReaderDisplayName(candidate.name);
+                      }}
                     />
-                    <small>格式与 route 地点一致，例如 Shanghai 或 31.23,121.47</small>
-                  </label>
+                    <small>格式与 location 参数一致，支持城市搜索或 纬度,经度</small>
+                  </div>
                   <label>
                     <span>显示名称（可选）</span>
                     <input
@@ -395,6 +706,22 @@ export default function RouteEditor({
                       onChange={(event) => setReaderDisplayName(event.target.value)}
                     />
                   </label>
+                  <div className="days-row">
+                    <span className="days-row-label">展示天数</span>
+                    <div className="days-pills" role="group" aria-label="展示天数">
+                      {READER_DAY_OPTIONS.map((days) => (
+                        <button
+                          key={days}
+                          type="button"
+                          className={`days-pill${readerDaysInput === days ? ' is-active' : ''}`}
+                          aria-pressed={readerDaysInput === days}
+                          onClick={() => setReaderDaysInput(days)}
+                        >
+                          {days}天
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
               <label className="display-setting-row">
@@ -484,76 +811,17 @@ export default function RouteEditor({
               )}
             </div>
 
-            {!readerLayout && (
-              <div className="route-editor-section">
-                <h4>高级模式 (多段行程拼接)</h4>
-                <div className="entries-list">
-                  {dateGroups.map(([date, group]) => (
-                    <div key={date} className="date-group">
-                      <div className="date-header">
-                        <input
-                          type="date"
-                          value={date}
-                          onChange={(e) => updateDateGroup(date, e.target.value)}
-                          className="date-input-bold"
-                        />
-                      </div>
-                      {group.map((entry) => (
-                        <div key={entry._id} className="entry-row">
-                          <div className="entry-inputs">
-                            <CityCombobox
-                              label={`第 ${group.indexOf(entry) + 1} 个地点`}
-                              className="location-input"
-                              placeholder="城市 或 纬度,经度"
-                              value={
-                                entry.lat != null && entry.lon != null
-                                  ? `${entry.lat},${entry.lon}`
-                                  : entry.city || ''
-                              }
-                              onValueChange={(value) => updateLocation(entry._id, value)}
-                              onSelect={(candidate) => selectEntryCity(entry._id, candidate)}
-                            />
-                            <input
-                              type="text"
-                              className="alias-input"
-                              placeholder="显示别名(可选)"
-                              value={entry.originalName || ''}
-                              onChange={(e) =>
-                                updateEntry(entry._id, { originalName: e.target.value })
-                              }
-                            />
-                          </div>
-                          <button
-                            className="icon-btn remove-btn"
-                            title="移除此项"
-                            onClick={() => removeEntry(entry._id)}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      ))}
-                      <button className="add-small-btn" onClick={() => addEntryForDate(date)}>
-                        <Plus size={14} /> 添加同日对比城市
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <button className="add-btn" onClick={addNewDate}>
-                  <Plus size={16} /> 添加新的一天
-                </button>
-              </div>
-            )}
-
             <div className="route-editor-footer">
-              <button className="secondary-btn" onClick={() => setIsOpen(false)}>
+              <button type="button" className="secondary-btn" onClick={() => setIsOpen(false)}>
                 取消
               </button>
               <button
+                type="button"
                 className="primary-btn"
-                onClick={readerLayout ? applyReaderLocation : () => handleApply(entries)}
-                disabled={readerLayout && !readerLocationInput.trim()}
+                onClick={handlePrimarySubmit}
+                disabled={isPrimaryDisabled}
               >
-                {readerLayout ? '应用常驻地点' : '保存并刷新'}
+                {primaryButtonLabel}
               </button>
             </div>
           </div>
